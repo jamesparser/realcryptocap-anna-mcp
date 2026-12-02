@@ -27,7 +27,7 @@ FREE_DAILY_BUDGET = 80
 MANIFEST = {
     "name": "tool-jasonparser-realcryptocap-market-brief-srwkkp4n",
     "display_name": "RealCryptoCap Market Brief",
-    "version": "0.1.9",
+    "version": "0.1.10",
     "icon": "📈",
     "category": "data",
     "homepage": "https://realcryptocap.com/api",
@@ -188,15 +188,26 @@ def _cg_markets(coin_ids):
             if alias and alias not in by_id:
                 by_id[alias] = c
     out = []
+    seen = set()
+    _META["aliases"] = {}
     for cid in wanted:
         c = by_id.get(cid)
         if not c:
-            out.append({"id": cid, "symbol": cid.upper(), "name": cid, "price": None, "not_found": True})
+            if cid not in seen:
+                seen.add(cid)
+                out.append({"id": cid, "requested": cid, "symbol": cid.upper(), "name": cid, "price": None, "not_found": True})
             continue
         if not _is_native(c):
             continue
+        canon = (c.get("id") or "").lower()
+        if cid != canon:
+            _META["aliases"][cid] = canon
+        if canon in seen:
+            continue
+        seen.add(canon)
         out.append(
             {
+                "requested": cid,
                 "id": c.get("id"),
                 "symbol": (c.get("symbol") or "").upper(),
                 "name": c.get("name"),
@@ -327,7 +338,7 @@ def _watchlist_updates(ids, since_ms, prev_prices):
     coins = []
     for r in rows:
         if r.get("not_found"):
-            coins.append({"id": r["id"], "not_found": True})
+            coins.append({"id": r["id"], "requested": r.get("requested"), "not_found": True})
             continue
         p0 = (prev_prices or {}).get(r["id"])
         since_pct = ((r["price"] - p0) / p0 * 100.0) if (isinstance(p0, (int, float)) and p0 and r.get("price")) else None
@@ -345,12 +356,12 @@ def _watchlist_updates(ids, since_ms, prev_prices):
         lv = r.get("levels") or {}
         if lv and r.get("price"):
             if r["price"] <= lv["support"] * 1.005:
-                flags.append("trading at its 24h low")
+                flags.append("near its 24h low (within 0.5%)")
             elif r["price"] >= lv["resistance"] * 0.995:
-                flags.append("trading at its 24h high")
+                flags.append("near its 24h high (within 0.5%)")
         coins.append(
             {
-                "id": r["id"], "name": r.get("name"), "symbol": r.get("symbol"), "rank": r.get("rank"),
+                "requested": r.get("requested"), "id": r["id"], "name": r.get("name"), "symbol": r.get("symbol"), "rank": r.get("rank"),
                 "price": r.get("price"), "price_at_last_visit": p0, "change_since_last_visit_pct": since_pct,
                 "change_24h_pct": ch, "levels": r.get("levels"), "last_updated": r.get("last_updated"),
                 "highlights": flags, "news": related,
@@ -368,6 +379,7 @@ def _watchlist_updates(ids, since_ms, prev_prices):
         "now_utc": _iso_utc(now_ms),
         "coins": coins,
         "market_news_since": general,
+        "aliases": dict(_META.get("aliases") or {}),
         "meta": meta,
         "sources": SOURCES,
     }
@@ -406,7 +418,15 @@ def _send(obj):
     sys.stdout.flush()
 
 
-def _sample(invoke_id, prompt, max_tokens=520):
+def _complete_sentences(text):
+    t = (text or "").strip()
+    if not t or t[-1] in ".!?\")'":
+        return t
+    cut = max(t.rfind(". "), t.rfind("! "), t.rfind("? "), t.rfind(".\n"))
+    return t[: cut + 1].strip() if cut > len(t) * 0.25 else t.rstrip(",;: ") + "."
+
+
+def _sample(invoke_id, prompt, max_tokens=1400):
     """One host LLM completion. Raises on any sampling failure."""
     rid = str(uuid.uuid4())
     q = queue.Queue()
@@ -424,7 +444,7 @@ def _sample(invoke_id, prompt, max_tokens=520):
                     "You are a crypto market analyst writing a short brief for a trader. "
                     "Be direct. State the bias first, then key levels, then what to watch. "
                     "No hype, no financial advice disclaimers, no bullet-point spam. "
-                    "Use plain sentences. Keep it under 180 words."
+                    "Use plain sentences. Follow the length asked for in the request and always finish your last sentence."
                 ),
                 "temperature": 0.3,
                 "includeContext": "none",
@@ -435,7 +455,7 @@ def _sample(invoke_id, prompt, max_tokens=520):
     resp = q.get(timeout=90)
     if "error" in resp:
         raise RuntimeError("sampling failed: " + str(resp["error"]))
-    return resp["result"]["content"]["text"]
+    return _complete_sentences(resp["result"]["content"]["text"])
 
 
 # ---------------------------------------------------------------- tools
@@ -600,7 +620,15 @@ def invoke(tool, args, ctx):
     if tool == "get_ai_summary":
         _charge_free_call()
         ids = _parse_ids(args.get("coin_ids"), ("bitcoin", "ethereum"))
-        rows = _cg_markets(ids)
+        all_rows = _cg_markets(ids)
+        unknown = [r["requested"] for r in all_rows if r.get("not_found")]
+        rows = [r for r in all_rows if not r.get("not_found")]
+        if not rows:
+            return {
+                "success": False,
+                "error": "Not recognized: %s. Check the coin name or ticker (e.g. bitcoin, ETH, cardano)." % ", ".join(unknown),
+                "unknown": unknown,
+            }
         meta = _data_meta(rows)
         news = _news_headlines()
         composed = False
@@ -620,6 +648,8 @@ def invoke(tool, args, ctx):
                 "news": news,
                 "meta": meta,
                 "sources": SOURCES,
+                "unknown": unknown,
+                "aliases": dict(_META.get("aliases") or {}),
                 "prefs": {"style": args.get("style") or "short", "focus": args.get("focus") or "balanced"},
                 "provider": "realcryptocap.com",
                 "tier": "pro" if _api_key() else "free",
@@ -647,7 +677,7 @@ def main():
                         "id": req.get("id"),
                         "result": {
                             "protocolVersion": "2.0",
-                            "serverInfo": {"name": "realcryptocap-market-brief", "version": "0.1.9"},
+                            "serverInfo": {"name": "realcryptocap-market-brief", "version": "0.1.10"},
                             "capabilities": {"sampling": {}},
                         },
                     }

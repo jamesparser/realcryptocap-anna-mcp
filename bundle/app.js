@@ -130,6 +130,27 @@ function addCoins() {
   loadUpdates(false);
 }
 
+function canonicalize(coins, aliases) {
+  let changed = false;
+  const pairs = Object.entries(aliases || {});
+  (coins || []).forEach((c) => {
+    if (c && !c.not_found && c.requested && c.id) pairs.push([c.requested, c.id]);
+  });
+  pairs.forEach(([r, i]) => {
+    const req = String(r).toLowerCase();
+    const id = String(i).toLowerCase();
+    if (req === id) return;
+    const wasSel = selected.has(req);
+    watchlist = watchlist.map((w) => (w === req ? id : w));
+    if (wasSel) { selected.delete(req); selected.add(id); }
+    changed = true;
+  });
+  const dedup = [...new Set(watchlist)];
+  if (dedup.length !== watchlist.length) changed = true;
+  watchlist = dedup;
+  if (changed) { renderChips(); save(WATCH_KEY, watchlist); }
+}
+
 function currentIds() {
   return watchlist.filter((id) => selected.has(id)).slice(0, 8);
 }
@@ -280,9 +301,14 @@ async function generate() {
     });
     const payload = (out && out.data) || out || {};
     const data = payload.data && payload.brief === undefined ? payload.data : payload;
+    if (!data || data.success === false || (data.error && !data.brief)) {
+      throw new Error((data && data.error) || "No brief produced.");
+    }
+    canonicalize(data.coins, data.aliases);
     render(data);
-    setState("hidden");
-    await recordHistory(ids, data);
+    if ((data.unknown || []).length) setState("error", "Not recognized and left out: " + data.unknown.join(", ") + ".");
+    else setState("hidden");
+    await recordHistory((data.coins || []).filter((c) => !c.not_found).map((c) => c.id), data);
     if (data && data.upgrade) {
       $("quota").textContent = data.upgrade;
     }
@@ -312,6 +338,7 @@ function newsItem(n) {
 }
 
 function renderUpdates(u) {
+  canonicalize(u.coins, u.aliases);
   const since = u.since_utc;
   $("upd-title").textContent = since ? "Since your last visit" : "What's new for your watchlist";
   $("upd-asof").textContent =
@@ -321,7 +348,13 @@ function renderUpdates(u) {
   const box = $("upd-coins");
   box.innerHTML = "";
   (u.coins || []).forEach((c) => {
-    if (c.not_found) return;
+    if (c.not_found) {
+      const bad = document.createElement("div");
+      bad.className = "upd-card bad";
+      bad.textContent = '"' + (c.requested || c.id) + '" is not recognized. Check the coin name or ticker, then remove it with × in your watchlist.';
+      box.appendChild(bad);
+      return;
+    }
     const card = document.createElement("div");
     card.className = "upd-card" + ((c.highlights || []).length ? " hot" : "");
     const head = document.createElement("div");
