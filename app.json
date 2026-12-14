@@ -1,8 +1,8 @@
 {
   "slug": "realcryptocap-market-brief",
   "name": "RealCryptoCap Market Brief",
-  "version": "0.1.12",
-  "tagline": "Open it and see what changed for your coins since your last visit",
-  "description": "Open the app and instantly see what changed for your watchlist since your last visit: each coin's price then vs now, highlights like big moves or a coin trading at its 24h high or low, and the headlines that mention it, each with a source link and UTC timestamp. Build your own watchlist, set briefing preferences (length and focus), and generate an AI market brief from live RealCryptoCap data (price, market cap, rank, 24h change and 24h range). Every brief shows its 'data as of' time and data sources, and past briefs are kept in History. Add RealCryptoCap market data and prices to your own agent with the RealCryptoCap MCP: realcryptocap.com/api.",
+  "version": "0.2.1",
+  "tagline": "Free crypto dashboard: watchlist, Top 50 by real market cap, news. AI brief optional",
+  "description": "A free crypto market dashboard that works without AI. Track your watchlist with live price, 1h/24h/7d/30d change, 7-day sparklines and a 24h range bar; tap any coin for market cap, volume, all-time high and supply. Open the app to see what changed since your last visit, with highlights and linked headlines. Browse the Top 50 native coins by RealCryptoCap real market cap (stablecoins, wrapped and tokenized assets excluded) with search, sorting, market breadth and top movers. Read the latest crypto headlines, filter them to your coins, get an instant rule-based market summary, and copy or download any table as CSV. All of this is free and uses no AI credits. Optional extra: an AI-written market brief for the coins you pick, with its Energy estimate shown before you run it and past briefs saved in History. Data: RealCryptoCap (prices: HTX). Add RealCryptoCap market data to your own agent with the RealCryptoCap MCP: realcryptocap.com/api.",
   "category": "data"
 }

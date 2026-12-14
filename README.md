@@ -1,16 +1,21 @@
 # RealCryptoCap Market Brief for Anna AI OS
 
-An Anna AI OS app that generates trader-ready crypto market briefs from live data.
-
-Pick coins. Hit Generate. Get a short brief with the bias, key levels and what to watch, composed by AI from live prices, 24h change, the RealCryptoCap 24h analysis and current headlines.
+A free crypto market dashboard for Anna AI OS, built on RealCryptoCap real market cap data. The core works without AI and costs no Energy; an AI-written brief is an optional extra.
 
 ## What it does
 
-- `get_price` : current USD price, market cap and rank for one or more coins.
-- `get_24h_change` : 24h percent change, plus 24h high/low and volume when the provider supplies them.
-- `get_ai_summary` : the full brief. Live data plus AI 24h analysis plus headlines get composed into a short trader brief.
+Free core (no AI, zero Energy):
 
-The app ships an interactive UI (coin picker, generate action, brief card, loading and error states) and a working Executa backend. Inside Anna you can also just ask in chat: "give me a market brief on BTC and ETH".
+- **Watchlist**: live price, 1h/24h/7d/30d change, 7-day sparkline and 24h range bar per coin; tap for market cap, volume, all-time high and supply. Sort, add by name or ticker, remove.
+- **Since your last visit**: price then vs now, highlights (big moves, near 24h high/low) and headlines mentioning each coin.
+- **Instant summary**: rule-based market read (breadth, BTC/ETH, top movers, where each watchlist coin sits in its 24h range).
+- **Top 50**: native coins by real market cap with search, sorting, market breadth and top gainers/losers.
+- **News**: latest headlines with source, UTC time and link, filterable to your coins.
+- **Export**: copy or download any table as CSV, copy the summary.
+
+Optional (uses Anna AI credits, shown before running): **AI brief** for up to 8 coins, short or detailed, balanced/levels/news focus. Past briefs are saved in History and reopen for free.
+
+Executa tools: `get_market_overview`, `get_watchlist_updates`, `get_news`, `get_price`, `get_24h_change` (all no AI) and `get_ai_summary` (host sampling).
 
 ## Real market cap methodology
 
@@ -18,7 +23,7 @@ RealCryptoCap measures market cap without the noise. Stablecoins and fiat pegs, 
 
 ## Pricing and tiers
 
-This Anna app includes a **limited free tier** so anyone can run a brief.
+The whole dashboard is free inside Anna. The AI brief uses the user's Anna AI credits.
 
 The full RealCryptoCap product line is paid.
 
@@ -43,11 +48,9 @@ executas/
     pyproject.toml
 ```
 
-## How the AI core works
+## How the optional AI brief works
 
-`get_ai_summary` does not just display numbers. It fetches live price and 24h data from RealCryptoCap, pulls the RealCryptoCap AI 24h market analysis and a few headlines, then asks the Anna host LLM to compose a fresh brief from those inputs. The primary function of the app is AI reasoning over live market data, not a static feed.
-
-If host LLM sampling is unavailable (not granted, quota, or a host that does not negotiate it), the tool degrades gracefully and still returns the AI analysis text plus all the live data.
+`get_ai_summary` fetches the same live data and headlines, then asks the Anna host LLM (sampling, capped at 450 tokens short / 700 detailed) to write a brief: bias, key levels (24h low/high, named as such) and what to watch. It runs only when the user presses the button, the UI shows the Energy estimate first, and a circuit breaker stops repeat attempts after two failures. If sampling is unavailable it returns a plain data summary instead.
 
 ## Local development
 

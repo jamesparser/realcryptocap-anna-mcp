@@ -1,8 +1,9 @@
 # Handover: RealCryptoCap Market Brief (Anna AI App Builder Program)
 
-Updated 2026-11-10. Owner: Casey / Node0 Data Systems.
+Updated 2026-12-14. Owner: Casey / Node0 Data Systems.
 
 ## Status
+- 2026-12-14: Anna's new App Publishing Standards (free core must work without AI, Energy estimates shown upfront; live audits from Jan 9, 2027, unlisting notice for Jan 1) -> v0.2.x turns the app into a free no-AI dashboard (watchlist, since-last-visit, instant summary, Top 50, news, CSV export) with the AI brief as an opt-in extra. v0.2.1 (executa 0.2.0) submitted via `apps release 0.2.1`, supersedes v0.1.12.
 - Anna app **@realcryptocap/realcryptocap-market-brief** (app_id 848) is **PUBLISHED** (v0.1.10 live since 2026-11-30; store: https://anna.partners/store/@realcryptocap/realcryptocap-market-brief). v0.1.12 (review findings RCC-01..04 fixed + mobile support: form_factors desktop+mobile, safe areas, 44pt touch targets, no own viewport meta) is in release review; DoraHacks Submit Build is closed, asked organizers on the Q&A thread (discussion 1562245) and emailed Anna on 2026-12-04, free Top 50 MCP link). Anna sends no email; check with `anna-app apps status realcryptocap-market-brief`.
 - Tested end to end inside Anna's cloud agent (linux-x86_64): live prices, rank, market cap, 24h change, AI brief via host sampling, headlines, MCP upsell.
 - Listing is complete: logo, 2 screenshots, homepage https://realcryptocap.com, support /support, privacy /legal. Category `data` (Anna has no finance category).
@@ -14,7 +15,7 @@ Updated 2026-11-10. Owner: Casey / Node0 Data Systems.
 - Grants are based on monthly active users: 200+ in a calendar month for Tier E ($50). Separately, builders get 70% of the profit when users run the app on Anna's paid credits. Hitting 200 users by Nov 30 is unlikely; confirm in the Anna Discord whether apps can still join after Nov 30.
 
 ## Product rules (from Casey)
-- Free on Anna: prices, rank, market cap, 24h change, the AI brief and headlines only.
+- Free on Anna: prices, rank, market cap, 1h/24h/7d/30d change, 24h range, ATH, supply, sparklines, Top 50, headlines, instant summary, CSV export, and the optional AI brief (user's Anna credits). No fear & greed, signals or derivatives.
 - Do **not** give away Fear & Greed, signals, derivatives, long/short, ETF flows or TraderSpy. The plugin's `_scrub()` plus prompt rules enforce this. Do not mention or market TraderSpy.
 - Upsell to the MCP plan at https://realcryptocap.com/mcp (currently redirects to /api). Paid plans: Pro $25/mo, Ultra $59/mo; an MCP-only tier at about $12–15/mo has been discussed.
 

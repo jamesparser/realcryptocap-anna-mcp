@@ -12,77 +12,180 @@
         <span class="logo" aria-hidden="true"></span>
         <div>
           <h1>RealCryptoCap Market Brief</h1>
-          <p class="sub">Real market cap. Stablecoins and wrapped assets excluded.</p>
+          <p class="sub">Free crypto dashboard by real market cap. Stablecoins and wrapped assets excluded.</p>
         </div>
       </div>
+      <nav class="tabs" role="tablist" aria-label="Sections">
+        <button class="tab on" role="tab" data-tab="watch" aria-selected="true" type="button">Watchlist</button>
+        <button class="tab" role="tab" data-tab="top" aria-selected="false" type="button">Top 50</button>
+        <button class="tab" role="tab" data-tab="news" aria-selected="false" type="button">News</button>
+        <button class="tab" role="tab" data-tab="ai" aria-selected="false" type="button">AI brief</button>
+      </nav>
     </header>
 
     <main>
-      <section class="panel updates" id="updates" aria-label="Since your last visit">
-        <div class="brief-head">
-          <h2 id="upd-title">What's new for your watchlist</h2>
-          <button id="upd-refresh" class="ghost small" type="button">Refresh</button>
-        </div>
-        <p class="asof" id="upd-asof">Loading your watchlist updates...</p>
-        <div id="upd-coins"></div>
-        <h3 class="sect" id="upd-market-h" hidden>Other market headlines since then</h3>
-        <ul class="news" id="upd-market"></ul>
-      </section>
-      <section class="panel controls" aria-label="Brief controls">
-        <label class="lbl">My watchlist <span class="lbl-note">tap to include in the brief, × to remove</span></label>
-        <div class="chips" id="chips"></div>
-        <div class="addrow">
-          <input id="coin-input" class="input" type="text" placeholder="Add a coin: name or ticker, e.g. cardano or ADA" autocomplete="off" spellcheck="false" />
-          <button id="add-coin" class="ghost" type="button">Add</button>
-        </div>
-        <div class="prefs">
-          <label>Length
-            <select id="pref-style" class="select"><option value="short">Short</option><option value="detailed">Detailed</option></select>
-          </label>
-          <label>Focus
-            <select id="pref-focus" class="select"><option value="balanced">Balanced</option><option value="levels">Price &amp; levels</option><option value="news">News</option></select>
-          </label>
-        </div>
-        <button id="generate" class="primary" type="button">Generate brief</button>
-        <p class="hint" id="quota"></p>
-      </section>
+      <p class="banner" id="banner" hidden></p>
 
-      <section class="panel state" id="state" hidden>
-        <div class="spinner" id="spinner" hidden></div>
-        <p id="state-msg"></p>
-      </section>
+      <!-- ============ WATCHLIST (free, no AI) ============ -->
+      <div class="view" id="view-watch">
+        <section class="panel" aria-label="My watchlist">
+          <div class="brief-head">
+            <h2>My watchlist</h2>
+            <div class="tools">
+              <button id="refresh" class="ghost small" type="button">Refresh</button>
+              <select id="w-period" class="select sm" aria-label="Change period">
+                <option value="change_1h_pct">1h</option>
+                <option value="change_24h_pct" selected>24h</option>
+                <option value="change_7d_pct">7d</option>
+                <option value="change_30d_pct">30d</option>
+              </select>
+              <select id="w-sort" class="select sm" aria-label="Sort">
+                <option value="mine">My order</option>
+                <option value="rank">Rank</option>
+                <option value="chg_desc">Top gainers</option>
+                <option value="chg_asc">Top losers</option>
+              </select>
+            </div>
+          </div>
+          <div class="table" id="w-table"></div>
+          <div class="addrow">
+            <input id="coin-input" class="input" type="text" list="coin-list" placeholder="Add a coin: name or ticker, e.g. cardano or ADA" autocomplete="off" spellcheck="false" />
+            <button id="add-coin" class="ghost" type="button">Add</button>
+          </div>
+          <datalist id="coin-list"></datalist>
+          <div class="exportrow">
+            <button id="copy-csv" class="ghost small" type="button">Copy as CSV</button>
+            <a id="dl-csv" class="ghost small btnlink" download="realcryptocap-watchlist.csv" href="#">Download CSV</a>
+          </div>
+          <p class="hint" id="w-hint">Tap a coin for details: market cap, volume, 24h range, all-time high, supply. Remove with ×.</p>
+        </section>
+        <section class="panel updates" id="updates" aria-label="Since your last visit">
+          <div class="brief-head">
+            <h2 id="upd-title">What's new for your watchlist</h2>
+          </div>
+          <p class="asof" id="upd-asof"><span class="spinner inline"></span>Loading your watchlist...</p>
+          <div id="upd-coins"></div>
+          <h3 class="sect" id="upd-market-h" hidden>Other market headlines since then</h3>
+          <ul class="news" id="upd-market"></ul>
+        </section>
 
-      <section class="panel brief" id="brief" hidden>
-        <div class="brief-head">
-          <h2>AI market brief</h2>
-          <span class="badge" id="badge">AI composed</span>
-        </div>
-        <p class="asof" id="asof"></p>
-        <p class="brief-text" id="brief-text"></p>
+        <section class="panel" aria-label="Instant summary">
+          <div class="brief-head">
+            <h2>Instant summary <span class="free">Free · no AI</span></h2>
+            <button id="copy-summary" class="ghost small" type="button">Copy</button>
+          </div>
+          <p class="summary" id="summary">Loading...</p>
+        </section>
 
-        <h3 class="sect">Prices</h3>
-        <div class="rows" id="price-rows"></div>
+      </div>
 
-        <h3 class="sect">Headlines</h3>
-        <ul class="news" id="news"></ul>
+      <!-- ============ TOP 50 (free, no AI) ============ -->
+      <div class="view" id="view-top" hidden>
+        <section class="panel" aria-label="Market overview">
+          <div class="brief-head"><h2>Market <span class="free">Free · no AI</span></h2></div>
+          <p class="asof" id="m-asof"></p>
+          <div class="stats" id="m-stats"></div>
+          <div class="movers">
+            <div><h3 class="sect">Top gainers 24h</h3><ul class="mv" id="m-gain"></ul></div>
+            <div><h3 class="sect">Top losers 24h</h3><ul class="mv" id="m-lose"></ul></div>
+          </div>
+        </section>
+        <section class="panel" aria-label="Top 50 by real market cap">
+          <div class="brief-head">
+            <h2>Top 50 by real market cap</h2>
+            <div class="tools">
+              <select id="t-period" class="select sm" aria-label="Change period">
+                <option value="change_1h_pct">1h</option>
+                <option value="change_24h_pct" selected>24h</option>
+                <option value="change_7d_pct">7d</option>
+                <option value="change_30d_pct">30d</option>
+              </select>
+              <select id="t-sort" class="select sm" aria-label="Sort">
+                <option value="rank">Rank</option>
+                <option value="chg_desc">Top gainers</option>
+                <option value="chg_asc">Top losers</option>
+                <option value="volume">Volume</option>
+                <option value="ath">Furthest from ATH</option>
+              </select>
+            </div>
+          </div>
+          <input id="t-search" class="input" type="search" placeholder="Search name or ticker" autocomplete="off" spellcheck="false" />
+          <div class="table" id="t-table"></div>
+          <div class="exportrow">
+            <button id="copy-top" class="ghost small" type="button">Copy as CSV</button>
+            <a id="dl-top" class="ghost small btnlink" download="realcryptocap-top50.csv" href="#">Download CSV</a>
+          </div>
+          <p class="hint">Tap ☆ to add a coin to your watchlist.</p>
+        </section>
+      </div>
 
+      <!-- ============ NEWS (free, no AI) ============ -->
+      <div class="view" id="view-news" hidden>
+        <section class="panel" aria-label="News">
+          <div class="brief-head">
+            <h2>Headlines <span class="free">Free · no AI</span></h2>
+            <select id="n-filter" class="select sm" aria-label="Filter">
+              <option value="all">All crypto</option>
+              <option value="mine">My watchlist</option>
+            </select>
+          </div>
+          <p class="asof" id="n-asof"></p>
+          <ul class="news big" id="n-list"></ul>
+        </section>
+      </div>
 
+      <!-- ============ AI BRIEF (optional, uses Anna AI credits) ============ -->
+      <div class="view" id="view-ai" hidden>
+        <section class="panel controls" aria-label="AI brief">
+          <div class="brief-head"><h2>AI market brief <span class="opt">Optional</span></h2></div>
+          <p class="hint top">Everything else in this app is free and uses no AI. The AI brief is an extra: Anna's AI writes a short read on the coins you pick, using the same live data. It runs only when you press the button.</p>
+          <label class="lbl">Coins <span class="lbl-note">tap to include (up to 8)</span></label>
+          <div class="chips" id="chips"></div>
+          <div class="prefs">
+            <label>Length
+              <select id="pref-style" class="select"><option value="short">Short</option><option value="detailed">Detailed</option></select>
+            </label>
+            <label>Focus
+              <select id="pref-focus" class="select"><option value="balanced">Balanced</option><option value="levels">Price &amp; levels</option><option value="news">News</option></select>
+            </label>
+          </div>
+          <p class="cost" id="cost"></p>
+          <button id="generate" class="primary" type="button">Generate AI brief</button>
+          <p class="hint" id="quota"></p>
+        </section>
 
-        <p class="foot">
-          Add RealCryptoCap market data and prices to your agent:
-          <a href="https://realcryptocap.com/api" target="_blank" rel="noopener">use the RealCryptoCap MCP</a>.
-        </p>
-      </section>
+        <section class="panel state" id="state" hidden>
+          <div class="spinner" id="spinner" hidden></div>
+          <p id="state-msg"></p>
+        </section>
 
-      <section class="panel history" id="history-box">
-        <div class="brief-head"><h2>History</h2><button id="clear-history" class="ghost small" type="button">Clear</button></div>
-        <p class="hint">Your past briefs are saved to your Anna account. Tap one to reopen it.</p>
-        <ul class="hist" id="history"></ul>
-      </section>
+        <section class="panel brief" id="brief" hidden>
+          <div class="brief-head">
+            <h2>AI market brief</h2>
+            <span class="badge" id="badge">AI composed</span>
+          </div>
+          <p class="asof" id="asof"></p>
+          <p class="brief-text" id="brief-text"></p>
+          <div class="exportrow"><button id="copy-brief" class="ghost small" type="button">Copy brief</button></div>
+          <h3 class="sect">Prices</h3>
+          <div class="rows" id="price-rows"></div>
+          <h3 class="sect">Headlines</h3>
+          <ul class="news" id="news"></ul>
+        </section>
 
-      <section class="panel empty" id="empty">
-        <p>Add coins to your watchlist, then generate an AI brief. Past briefs are saved in History.</p>
-      </section>
+        <section class="panel history" id="history-box">
+          <div class="brief-head"><h2>History</h2><button id="clear-history" class="ghost small" type="button">Clear</button></div>
+          <p class="hint">Past briefs are saved to your Anna account. Reopening one is free.</p>
+          <ul class="hist" id="history"></ul>
+        </section>
+      </div>
+
+      <p class="foot">
+        Data: RealCryptoCap (prices: HTX). Not investment advice.
+        Add RealCryptoCap market data and prices to your agent:
+        <a href="https://realcryptocap.com/api" target="_blank" rel="noopener">use the RealCryptoCap MCP</a>.
+      </p>
+      <textarea id="copybox" class="copybox" aria-hidden="true" tabindex="-1" readonly></textarea>
     </main>
   </body>
 </html>

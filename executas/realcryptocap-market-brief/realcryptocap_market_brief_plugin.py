@@ -1,8 +1,10 @@
 """RealCryptoCap Market Brief Executa for Anna AI OS.
 
-Thin market-brief tool surface: get_price, get_24h_change, get_ai_summary.
-Data plane is realcryptocap.com. The brief itself is composed by the Anna host
-LLM via sampling, so the primary function is AI reasoning over live market data.
+Free core (no AI, zero Energy): get_market_overview (Top 50 real-cap table,
+movers, sparklines, instant rule-based summary), get_watchlist_updates (what
+changed since the last visit), get_news, get_price, get_24h_change.
+Optional AI extra: get_ai_summary asks the Anna host LLM (sampling) to write a
+short brief; the UI shows its Energy estimate and asks before running it.
 
 Stdlib only. No third-party dependencies, so the Cloud Agent can spawn it with
 no install step beyond the plugin file itself.
@@ -22,18 +24,21 @@ import uuid
 RCI_BASE = "https://realcryptocap.com"
 # Free tier: bounded calls per calendar day against realcryptocap.com.
 # Pro/Ultra customers pass RCI_API_KEY and skip the budget.
-FREE_DAILY_BUDGET = 80
+FREE_DAILY_BUDGET = 600
+UNIVERSE_TTL = 45  # seconds; repeat views reuse one fetch
 
 MANIFEST = {
     "name": "tool-jasonparser-realcryptocap-market-brief-srwkkp4n",
     "display_name": "RealCryptoCap Market Brief",
-    "version": "0.1.10",
+    "version": "0.2.0",
     "icon": "📈",
     "category": "data",
     "homepage": "https://realcryptocap.com/api",
     "license": "MIT",
     "description": (
-        "Real crypto market prices, 24h change, and AI-composed market briefs. "
+        "Free crypto market dashboard: Top 50 by real market cap, watchlist with 1h/24h/7d/30d change, "
+        "24h range, sparklines, movers, news and since-last-visit changes, all without AI. "
+        "Optional AI-composed briefs. "
         "Real market cap methodology excludes stablecoins, wrapped/staked receipts, "
         "and tokenized assets. RealCryptoCap MCP for any agent: realcryptocap.com/api"
     ),
@@ -62,6 +67,29 @@ MANIFEST = {
             "timeout": 90,
             "parameters": [
                 {"name": "coin_ids", "type": "string", "required": False, "description": "Comma separated coins (name, id or ticker), e.g. 'bitcoin,ethereum' or 'btc,eth'. Default 'bitcoin'."}
+            ],
+        },
+        {
+            "name": "get_market_overview",
+            "description": (
+                "Free market dashboard data, no AI call: the Top 50 native coins by RealCryptoCap real market "
+                "cap with price, rank, market cap, volume, 1h/24h/7d/30d change, 24h high/low, all-time high, "
+                "circulating supply and a 7d sparkline; total real market cap, breadth (up/down count), top "
+                "gainers and losers, and an instant rule-based market summary."
+            ),
+            "timeout": 60,
+            "parameters": [
+                {"name": "coin_ids", "type": "string", "required": False, "description": "Optional watchlist (comma separated names, ids or tickers) to summarise in the instant summary."},
+                {"name": "spark", "type": "string", "required": False, "description": "'1' (default) to include 7d sparklines, '0' to omit."},
+            ],
+        },
+        {
+            "name": "get_news",
+            "description": "Latest crypto headlines with source, UTC time and link, optionally filtered to coins. No AI call.",
+            "timeout": 45,
+            "parameters": [
+                {"name": "coin_ids", "type": "string", "required": False, "description": "Optional comma separated coins to filter headlines by."},
+                {"name": "limit", "type": "string", "required": False, "description": "Max headlines, default 20."},
             ],
         },
         {
@@ -161,30 +189,73 @@ def _is_native(c):
     return True
 
 
-def _cg_markets(coin_ids):
-    """Price + 24h change from the RealCryptoCap filtered top-coins endpoint.
+_uni_lock = threading.Lock()
+_uni = {"at": 0.0, "coins": [], "raw": {}}
 
-    /api/cg?topCoins=1 returns native assets only (stables, wrapped and
-    tokenized already removed by the realcryptocap.com filter) and is cached
-    with multi-provider fallback. We pull the top list and filter to the
-    requested ids so the client always sees our methodology applied.
-    """
-    wanted = [c.lower() for c in coin_ids]
-    # Pull a deep enough universe to cover ordinary requests in one call.
-    limit = 300 if len(wanted) <= 3 else 600
-    rows = _get_json("/api/cg?topCoins=1&limit=%d" % limit)
+
+def _universe():
+    """RealCryptoCap filtered native-coin list (Top 50), cached briefly."""
+    with _uni_lock:
+        if _uni["coins"] and time.time() - _uni["at"] < UNIVERSE_TTL:
+            return _uni["coins"], _uni["raw"]
+    rows = _get_json("/api/cg?topCoins=1&limit=300")
     coins = rows.get("coins") if isinstance(rows, dict) else rows
-    if isinstance(rows, dict):
-        _META["cached_at_ms"] = rows.get("cachedAt") or rows.get("universeTs")
-        _META["providers"] = rows.get("source")
-        _META["price_source"] = rows.get("priceSource")
+    raw = rows if isinstance(rows, dict) else {}
+    coins = [c for c in (coins or []) if _is_native(c)]
+    with _uni_lock:
+        _uni.update({"at": time.time(), "coins": coins, "raw": raw})
+    return coins, raw
+
+
+def _spark(c, points=42):
+    s = [x for x in (((c.get("sparkline_in_7d") or {}).get("price")) or []) if isinstance(x, (int, float))]
+    if len(s) <= points:
+        return [round(x, 8) for x in s]
+    step = (len(s) - 1) / float(points - 1)
+    return [round(s[int(round(i * step))], 8) for i in range(points)]
+
+
+def _row(c, requested=None, spark=False):
+    r = {
+        "requested": requested or (c.get("id") or ""),
+        "id": c.get("id"),
+        "symbol": (c.get("symbol") or "").upper(),
+        "name": c.get("name"),
+        "price": c.get("current_price"),
+        "market_cap": c.get("market_cap"),
+        "rank": c.get("market_cap_rank"),
+        "change_1h_pct": c.get("price_change_percentage_1h_in_currency"),
+        "change_24h_pct": c.get("price_change_percentage_24h"),
+        "change_7d_pct": c.get("price_change_percentage_7d_in_currency"),
+        "change_30d_pct": c.get("price_change_percentage_30d_in_currency"),
+        "high_24h": c.get("high_24h"),
+        "low_24h": c.get("low_24h"),
+        "volume_24h": c.get("total_volume"),
+        "ath": c.get("ath"),
+        "ath_change_pct": c.get("ath_change_percentage"),
+        "circulating_supply": c.get("circulating_supply"),
+        "max_supply": c.get("max_supply"),
+        "last_updated": c.get("last_updated"),
+        "levels": _levels(c),
+    }
+    if spark:
+        r["spark_7d"] = _spark(c)
+    return r
+
+
+def _cg_markets(coin_ids):
+    """Rows for the requested coins (matched by id, ticker or name) from the
+    RealCryptoCap filtered native universe. Unknown coins come back not_found."""
+    wanted = [c.lower() for c in coin_ids]
+    coins, raw = _universe()
+    _META["cached_at_ms"] = raw.get("cachedAt") or raw.get("universeTs")
     by_id = {}
-    for c in coins or []:
+    for c in coins:
         cid = (c.get("id") or "").lower()
         if cid:
             by_id[cid] = c
-    for c in coins or []:
-        for alias in ((c.get("symbol") or "").lower(), (c.get("name") or "").lower().replace(" ", "-")):
+    for c in coins:
+        for alias in ((c.get("symbol") or "").lower(), (c.get("name") or "").lower().replace(" ", "-"), (c.get("name") or "").lower()):
             if alias and alias not in by_id:
                 by_id[alias] = c
     out = []
@@ -197,32 +268,78 @@ def _cg_markets(coin_ids):
                 seen.add(cid)
                 out.append({"id": cid, "requested": cid, "symbol": cid.upper(), "name": cid, "price": None, "not_found": True})
             continue
-        if not _is_native(c):
-            continue
         canon = (c.get("id") or "").lower()
         if cid != canon:
             _META["aliases"][cid] = canon
         if canon in seen:
             continue
         seen.add(canon)
-        out.append(
-            {
-                "requested": cid,
-                "id": c.get("id"),
-                "symbol": (c.get("symbol") or "").upper(),
-                "name": c.get("name"),
-                "price": c.get("current_price"),
-                "market_cap": c.get("market_cap"),
-                "rank": c.get("market_cap_rank"),
-                "change_24h_pct": c.get("price_change_percentage_24h"),
-                "high_24h": c.get("high_24h"),
-                "low_24h": c.get("low_24h"),
-                "volume_24h": c.get("total_volume"),
-                "last_updated": c.get("last_updated"),
-                "levels": _levels(c),
-            }
-        )
+        out.append(_row(c, requested=cid))
     return out
+
+
+def _range_pos(r):
+    lo, hi, p = r.get("low_24h"), r.get("high_24h"), r.get("price")
+    if all(isinstance(x, (int, float)) for x in (lo, hi, p)) and hi > lo:
+        return max(0.0, min(100.0, (p - lo) / (hi - lo) * 100.0))
+    return None
+
+
+def _pct(v):
+    return ("%+.2f%%" % v) if isinstance(v, (int, float)) else "n/a"
+
+
+def _instant_summary(rows, watch):
+    """Rule-based market summary. Pure computation, no AI."""
+    if not rows:
+        return "No market data right now."
+    ups = [r for r in rows if isinstance(r.get("change_24h_pct"), (int, float)) and r["change_24h_pct"] > 0]
+    downs = [r for r in rows if isinstance(r.get("change_24h_pct"), (int, float)) and r["change_24h_pct"] < 0]
+    total = sum(r.get("market_cap") or 0 for r in rows)
+    by_ch = sorted([r for r in rows if isinstance(r.get("change_24h_pct"), (int, float))], key=lambda r: r["change_24h_pct"])
+    tone = "risk-on" if len(ups) >= len(rows) * 0.65 else "risk-off" if len(downs) >= len(rows) * 0.65 else "mixed"
+    lines = [
+        "Market is %s: %d of the Top %d native coins are up over 24h and %d are down. Combined real market cap %s."
+        % (tone, len(ups), len(rows), len(downs), _fmt_usd(total) or "n/a")
+    ]
+    lead = [r for r in rows if (r.get("id") or "") in ("bitcoin", "ethereum")]
+    if lead:
+        lines.append(" ".join("%s %s (%s 24h, %s 7d)." % (r["name"], _fmt_usd(r.get("price")), _pct(r.get("change_24h_pct")), _pct(r.get("change_7d_pct"))) for r in lead))
+    if by_ch:
+        g, l = by_ch[-1], by_ch[0]
+        lines.append("Top gainer: %s %s. Top loser: %s %s." % (g["name"], _pct(g["change_24h_pct"]), l["name"], _pct(l["change_24h_pct"])))
+    for r in watch:
+        if r.get("not_found"):
+            continue
+        pos = _range_pos(r)
+        where = ""
+        if pos is not None:
+            where = " near its 24h high" if pos >= 85 else " near its 24h low" if pos <= 15 else " mid-range (%d%% of its 24h range)" % pos
+        lines.append("%s %s, %s 24h,%s." % (r.get("symbol") or r.get("name"), _fmt_usd(r.get("price")), _pct(r.get("change_24h_pct")), where))
+    return " ".join(lines)
+
+
+def _market_overview(watch_ids, spark=True):
+    coins, raw = _universe()
+    _META["cached_at_ms"] = raw.get("cachedAt") or raw.get("universeTs")
+    rows = [_row(c, spark=spark) for c in coins]
+    rows.sort(key=lambda r: (r.get("rank") or 10 ** 6))
+    watch = _cg_markets(watch_ids) if watch_ids else []
+    valid = [r for r in rows if isinstance(r.get("change_24h_pct"), (int, float))]
+    by_ch = sorted(valid, key=lambda r: r["change_24h_pct"])
+    slim = lambda r: {k: r.get(k) for k in ("id", "symbol", "name", "price", "change_24h_pct", "rank")}
+    return {
+        "coins": rows,
+        "count": len(rows),
+        "total_real_market_cap": sum(r.get("market_cap") or 0 for r in rows),
+        "breadth": {"up": sum(1 for r in valid if r["change_24h_pct"] > 0), "down": sum(1 for r in valid if r["change_24h_pct"] < 0)},
+        "gainers": [slim(r) for r in by_ch[::-1][:5]],
+        "losers": [slim(r) for r in by_ch[:5]],
+        "watchlist": [{k: r.get(k) for k in ("requested", "id", "not_found")} for r in watch],
+        "aliases": dict(_META.get("aliases") or {}),
+        "instant_summary": _instant_summary(rows, watch),
+        "meta": _data_meta(rows),
+    }
 
 
 _META = {}
@@ -298,6 +415,20 @@ def _news_headlines(limit=4):
         return out
     except Exception:
         return []
+
+
+def _news(coin_ids, limit):
+    items = _news_headlines(60)
+    rows = [r for r in _cg_markets(coin_ids) if not r.get("not_found")] if coin_ids else []
+    out = []
+    for n in items:
+        tags = [r["symbol"] for r in rows if _mentions(n, r)]
+        if rows and not tags:
+            continue
+        m = {k: n.get(k) for k in ("title", "source", "published_utc", "url", "summary")}
+        m["coins"] = tags
+        out.append(m)
+    return out[:limit]
 
 
 def _parse_since(v):
@@ -426,7 +557,7 @@ def _complete_sentences(text):
     return t[: cut + 1].strip() if cut > len(t) * 0.25 else t.rstrip(",;: ") + "."
 
 
-def _sample(invoke_id, prompt, max_tokens=1400):
+def _sample(invoke_id, prompt, max_tokens=450):
     """One host LLM completion. Raises on any sampling failure."""
     rid = str(uuid.uuid4())
     q = queue.Queue()
@@ -459,12 +590,12 @@ def _sample(invoke_id, prompt, max_tokens=1400):
 
 
 # ---------------------------------------------------------------- tools
-def _parse_ids(raw, default):
+def _parse_ids(raw, default, cap=8):
     raw = (raw or "").strip()
     if not raw:
         return list(default)
     ids = [p.strip().lower() for p in raw.split(",") if p.strip()]
-    return ids[:8] if ids else list(default)
+    return ids[:cap] if ids else list(default)
 
 
 def _fmt_usd(n):
@@ -531,7 +662,7 @@ def _prefs_extra(style, focus):
     return "- Length: %s. %s\n" % (words, f)
 
 
-def _compose_brief(ctx, rows, news, meta, prompt_extra=""):
+def _compose_brief(ctx, rows, news, meta, prompt_extra="", max_tokens=450):
     prompt = (
         "Write a short crypto market brief from ONLY the data below.\n\n"
         "Prices (RealCryptoCap real market cap list, data as of %s UTC):\n" % (meta.get("data_as_of_utc") or "n/a")
@@ -548,7 +679,7 @@ def _compose_brief(ctx, rows, news, meta, prompt_extra=""):
         "- Plain text, no markdown headings.\n"
         + prompt_extra
     )
-    return _sample(ctx.get("invoke_id", "unknown"), prompt)
+    return _sample(ctx.get("invoke_id", "unknown"), prompt, max_tokens)
 
 
 def _fallback_brief(rows):
@@ -576,9 +707,28 @@ def _footer(meta):
 
 
 def invoke(tool, args, ctx):
+    if tool == "get_market_overview":
+        _charge_free_call()
+        raw = (args.get("coin_ids") or "").strip()
+        ids = _parse_ids(raw, (), 20) if raw else []
+        data = _market_overview(ids, str(args.get("spark", "1")) != "0")
+        data["provider"] = "realcryptocap.com"
+        data["ai_used"] = False
+        return {"success": True, "data": data}
+
+    if tool == "get_news":
+        _charge_free_call()
+        raw = (args.get("coin_ids") or "").strip()
+        try:
+            limit = max(1, min(40, int(args.get("limit") or 20)))
+        except (TypeError, ValueError):
+            limit = 20
+        items = _news(_parse_ids(raw, (), 20) if raw else [], limit)
+        return {"success": True, "data": {"items": items, "fetched_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "ai_used": False}}
+
     if tool == "get_watchlist_updates":
         _charge_free_call()
-        ids = _parse_ids(args.get("coin_ids"), ("bitcoin", "ethereum"))
+        ids = _parse_ids(args.get("coin_ids"), ("bitcoin", "ethereum"), 20)
         prev = args.get("prev_prices")
         if isinstance(prev, str):
             try:
@@ -633,7 +783,8 @@ def invoke(tool, args, ctx):
         news = _news_headlines()
         composed = False
         try:
-            brief = _compose_brief(ctx, rows, news, meta, _prefs_extra(args.get("style"), args.get("focus")))
+            brief = _compose_brief(ctx, rows, news, meta, _prefs_extra(args.get("style"), args.get("focus")),
+                                   700 if (args.get("style") or "").lower() == "detailed" else 450)
             brief = _scrub(brief) if _PRO_ONLY_RE.search(brief or "") else brief
             composed = True
         except Exception as e:
@@ -677,7 +828,7 @@ def main():
                         "id": req.get("id"),
                         "result": {
                             "protocolVersion": "2.0",
-                            "serverInfo": {"name": "realcryptocap-market-brief", "version": "0.1.10"},
+                            "serverInfo": {"name": "realcryptocap-market-brief", "version": "0.2.0"},
                             "capabilities": {"sampling": {}},
                         },
                     }
